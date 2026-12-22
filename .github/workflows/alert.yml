@@ -1,8 +1,11 @@
 name: mobile-job-alert
 
 on:
+  # The main trigger is an external cron service calling workflow_dispatch
+  # every 10 minutes: GitHub's own schedule is best-effort and can lag by hours.
+  # This schedule is only a backup.
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "5,35 * * * *"
   workflow_dispatch:
     inputs:
       window:

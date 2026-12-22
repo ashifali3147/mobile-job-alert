@@ -38,22 +38,17 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-TERMS = [
-    "android developer",
-    "android engineer",
-    "kotlin",
-    "flutter",
-    "mobile developer",
-    "mobile engineer",
-    "mobile application developer",
-]
+# One OR query keeps each run to a handful of requests; LinkedIn rate-limits
+# shared cloud IPs quickly when a run sends many.
+TERMS = ["android OR flutter OR kotlin OR mobile"]
 LOCATIONS = ["India"]
-MAX_PAGES = 4
+MAX_PAGES = 6
 MIN_WINDOW_MIN = 30     # scheduled runs can start late; overlap so nothing slips through
 MAX_WINDOW_MIN = 180
 MAX_DETAIL_CHECKS = 4
 MAX_PUSHES = 10
 SEEN_TTL_DAYS = 30
+BLOCKED_WARN_HOURS = 3
 
 
 def words(pattern: str) -> re.Pattern:
@@ -83,7 +78,7 @@ class Blocked(Exception):
 
 
 def fetch(url: str) -> str:
-    delay = 2.0
+    delay = 5.0
     for attempt in range(4):
         req = urllib.request.Request(url, headers=HEADERS)
         try:
@@ -170,7 +165,7 @@ def push(topic: str, server: str, job: dict) -> None:
     payload = json.dumps({
         "topic": topic,
         "title": f"{job['company'] or 'New job'} · {job['location']}",
-        "message": job["title"],
+        "message": f"{job['title']}\n{job['url']}",
         "click": job["url"],
         "tags": ["iphone"],
         "priority": 4,
@@ -218,14 +213,16 @@ def main() -> int:
         window = max(MIN_WINDOW_MIN, min(since_last, MAX_WINDOW_MIN))
 
     found: dict[str, dict] = {}
+    blocked = None
     try:
         for loc in LOCATIONS:
             for term in TERMS:
                 for job in search(term, loc, window):
                     found.setdefault(job["id"], job)
     except Blocked as e:
-        print(f"LinkedIn refused the request: {e}", file=sys.stderr)
-        return 1
+        blocked = str(e)
+        print(f"::warning::LinkedIn refused the request ({e}); "
+              f"keeping {len(found)} postings fetched before that")
 
     seen = state["seen"]
     hits, budget = [], MAX_DETAIL_CHECKS
@@ -258,7 +255,24 @@ def main() -> int:
             push(topic, server, job)
         except (urllib.error.URLError, TimeoutError) as e:
             print(f"push failed: {e}", file=sys.stderr)
-    state["last_run"] = now
+    if blocked:
+        # Leave last_run alone so the next run's window covers what was missed.
+        last_ok = state.get("last_run", 0)
+        if (last_ok and now - last_ok > BLOCKED_WARN_HOURS * 3600
+                and state.get("warned_at", 0) < last_ok):
+            try:
+                push(topic, server, {
+                    "company": "Job alert paused", "location": "LinkedIn is blocking",
+                    "title": f"No successful check for {BLOCKED_WARN_HOURS}+ hours. "
+                             "Check LinkedIn manually meanwhile.",
+                    "url": "https://www.linkedin.com/jobs/search/?keywords=android%20OR%20flutter"
+                           "&location=India&sortBy=DD&f_TPR=r3600",
+                })
+                state["warned_at"] = now
+            except (urllib.error.URLError, TimeoutError):
+                pass
+    else:
+        state["last_run"] = now
     save_state(state_path, state)
     return 0
 
