@@ -1,0 +1,24 @@
+# Runtime state
+state.json
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Notes, docs and assistant files
+*.md
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/
+.github/copilot-instructions.md
+.mcp.json
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store

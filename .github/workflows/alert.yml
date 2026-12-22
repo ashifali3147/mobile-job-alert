@@ -1,0 +1,53 @@
+name: mobile-job-alert
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      window:
+        description: "Freshness window in minutes (blank = since last run)"
+        required: false
+      dry_run:
+        description: "Print matches only, no push"
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-job-alert
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore seen jobs
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+
+      - name: Poll LinkedIn
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WINDOW: ${{ inputs.window }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          [ -n "$WINDOW" ] && args+=(--window "$WINDOW")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          python3 alert.py "${args[@]}"
+
+      - name: Save seen jobs
+        if: always() && hashFiles('state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: alert-state-${{ github.run_id }}
